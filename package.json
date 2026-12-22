@@ -1,0 +1,20 @@
+{
+  "name": "qa-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "setup": "playwright install chromium",
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "demo": "node demo/site.js"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.66.1",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0"
+  }
+}
