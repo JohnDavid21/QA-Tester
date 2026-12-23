@@ -60,6 +60,8 @@ Write a test case's steps and expected result in this form, whether you type it 
 | `Open /login`<br>`Fill Email with user@example.com`<br>`Fill Password with demo-password`<br>`Click Log in` | `Page is /orders`<br>`See Orders` |
 
 - Uploading, adding or editing such a case starts a run straight away. The Test cases tab updates itself when the run finishes.
+- To run just one case, press **Run** on its row. Only that case runs, without the built-in checks. If another run is going, it waits its turn. Cases marked **Checked by hand** have no Run button.
+- To run a group, filter the list (for example Status: Failed, or search `AUTH`) and press **Run … shown** above it. Without a filter it runs all test cases, without the built-in checks.
 - After each run, every case's status (passed or failed) is saved with a link to the run. The run shows which step failed, with a screenshot.
 - Press **Edit** on a case to change it, then run again.
 - The full list of steps is under **Steps the browser understands** on the Test cases tab. Also: `Log in as admin` (uses the saved login), `Select`, `Check`, `Press Enter`, `Wait 2 seconds`, `Do not see`, `URL contains`, `Title contains`.

@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS bugs (
 
 // Test cases remember the run that last checked them.
 if (!db.prepare(`SELECT 1 FROM pragma_table_info('cases') WHERE name='run_id'`).get()) db.exec('ALTER TABLE cases ADD COLUMN run_id INTEGER');
+// A run of chosen test cases keeps their IDs here, separated by commas. Empty means a run of the whole project.
+if (!db.prepare(`SELECT 1 FROM pragma_table_info('runs') WHERE name='case_code'`).get()) db.exec(`ALTER TABLE runs ADD COLUMN case_code TEXT NOT NULL DEFAULT ''`);
 
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
 export const one = (sql, ...a) => db.prepare(sql).get(...a);

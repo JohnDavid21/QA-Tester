@@ -8,7 +8,7 @@ import { all, one, run, now, tx } from './src/db.js';
 import { template, readSheet, choose } from './src/excel.js';
 import { runPdf, runMarkdown, bugsPdf, bugsMarkdown } from './src/report.js';
 import { encrypt, hashPassword, checkPassword } from './src/crypto.js';
-import { startRun, stopRun, stopAll, lines, parsePrivate, idsInTestFiles, runnableCases } from './src/runner.js';
+import { startRun, activeRun, codesOf, stopRun, stopAll, lines, parsePrivate, idsInTestFiles, runnableCases } from './src/runner.js';
 import { parseCase } from './checks/steps.js';
 import * as view from './src/views.js';
 
@@ -153,7 +153,7 @@ function runNew(p, codes) {
   const wanted = new Set(codes);
   const count = runnableCases(p).filter((c) => wanted.has(c.code)).length;
   if (!count) return '';
-  const busy = one(`SELECT id FROM runs WHERE project_id=? AND status IN ('queued','running')`, p.id);
+  const busy = activeRun(p.id);
   if (busy) return `busy=${busy.id}`;
   return `run=${startRun(p.id)}&running=${count}`;
 }
@@ -167,7 +167,9 @@ function runNotice(p, q) {
 /** Each case with how it runs: from your own test file, by itself from its steps, or by hand (and why). */
 function caseList(p) {
   const own = idsInTestFiles(p.slug);
-  return all('SELECT * FROM cases WHERE project_id=? ORDER BY code', p.id).map((c) => {
+  const active = new Map(all(`SELECT id, status, case_code FROM runs WHERE project_id=? AND case_code<>'' AND status IN ('queued','running')`, p.id).flatMap((r) => codesOf(r).map((code) => [code, r])).reverse());
+  return all('SELECT * FROM cases WHERE project_id=? ORDER BY code', p.id).map((row) => {
+    const c = { ...row, active: active.get(row.code) };
     if (own.has(c.code)) return { ...c, runs: 'file' };
     const { problem } = parseCase(c);
     return { ...c, runs: problem ? 'hand' : 'auto', problem };
@@ -193,9 +195,12 @@ function applyFilter(kind, list, f) {
 }
 const filterQuery = (f) => new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
 
-function showCases(p, error, notice, f = readFilter('cases', {})) {
+function showCases(p, error, notice, f = readFilter('cases', {}), draft) {
   const list = caseList(p);
-  return view.cases(p, applyFilter('cases', list, f), error, notice, { f, total: list.length });
+  // Counts for the status links: everything the other filters show.
+  const counts = { '': 0 };
+  for (const c of applyFilter('cases', list, { ...f, status: '' })) { counts['']++; counts[c.status] = (counts[c.status] ?? 0) + 1; }
+  return view.cases(p, applyFilter('cases', list, f), error, notice, { f, total: list.length, counts }, draft);
 }
 /** The result of an Excel upload, passed back in the address after it redirects. */
 const importNotice = (q) => ({
@@ -206,8 +211,8 @@ const importNotice = (q) => ({
 app.get('/projects/:id/cases', (req, res) => res.send(showCases(req.project, '', { ...importNotice(req.query), run: runNotice(req.project, req.query) }, readFilter('cases', req.query))));
 app.post('/projects/:id/cases', (req, res) => {
   const b = req.body, code = text(b.code).toUpperCase(), title = text(b.title);
-  if (!/^[A-Z]+-\d+$/.test(code) || !title) return res.status(422).send(showCases(req.project, 'Enter an ID like AUTH-01 and what should work.'));
-  if (one('SELECT id FROM cases WHERE project_id=? AND code=?', req.project.id, code)) return res.status(422).send(showCases(req.project, `${code} is already used. Choose another ID.`));
+  if (!/^[A-Z]+-\d+$/.test(code) || !title) return res.status(422).send(showCases(req.project, 'Enter an ID like AUTH-01 and what should work.', undefined, undefined, b));
+  if (one('SELECT id FROM cases WHERE project_id=? AND code=?', req.project.id, code)) return res.status(422).send(showCases(req.project, `${code} is already used. Choose another ID.`, undefined, undefined, b));
   run('INSERT INTO cases (project_id,code,title,steps,expected,priority) VALUES (?,?,?,?,?,?)',
     req.project.id, code, title, text(b.steps), text(b.expected), pick(b.priority, ['High', 'Medium', 'Low'], 'Medium'));
   res.redirect(`/projects/${req.project.id}/cases?${runNew(req.project, [code])}`);
@@ -215,11 +220,25 @@ app.post('/projects/:id/cases', (req, res) => {
 app.post('/projects/:id/cases/:item/edit', (req, res) => {
   const b = req.body, id = Number(req.params.item) || 0, code = text(b.code).toUpperCase(), title = text(b.title);
   if (!one('SELECT id FROM cases WHERE id=? AND project_id=?', id, req.project.id)) return res.redirect(`/projects/${req.project.id}/cases`);
-  if (!/^[A-Z]+-\d+$/.test(code) || !title) return res.status(422).send(showCases(req.project, 'Enter an ID like AUTH-01 and what should work.'));
-  if (one('SELECT id FROM cases WHERE project_id=? AND code=? AND id<>?', req.project.id, code, id)) return res.status(422).send(showCases(req.project, `${code} is already used. Choose another ID.`));
+  if (!/^[A-Z]+-\d+$/.test(code) || !title) return res.status(422).send(showCases(req.project, 'Enter an ID like AUTH-01 and what should work.', undefined, undefined, { ...b, id }));
+  if (one('SELECT id FROM cases WHERE project_id=? AND code=? AND id<>?', req.project.id, code, id)) return res.status(422).send(showCases(req.project, `${code} is already used. Choose another ID.`, undefined, undefined, { ...b, id }));
   run('UPDATE cases SET code=?, title=?, steps=?, expected=?, priority=?, status=? WHERE id=?',
     code, title, text(b.steps), text(b.expected), pick(b.priority, ['High', 'Medium', 'Low'], 'Medium'), pick(b.status, CASE_STATUS, 'not run'), id);
   res.redirect(`/projects/${req.project.id}/cases?${runNew(req.project, [code])}#case-${id}`);
+});
+// Runs the test cases the filter shows, leaving out those checked by hand.
+app.post('/projects/:id/cases/run-shown', (req, res) => {
+  const f = readFilter('cases', req.body);
+  const codes = applyFilter('cases', caseList(req.project), f).filter((c) => c.runs !== 'hand').map((c) => c.code);
+  const started = codes.length ? `run=${startRun(req.project.id, codes.join(','))}` : '';
+  res.redirect(`/projects/${req.project.id}/cases?${[filterQuery(f), started].filter(Boolean).join('&')}`);
+});
+// Runs one test case, then goes back to the same list with the same filter.
+app.post('/projects/:id/cases/:item/run', (req, res) => {
+  const c = caseList(req.project).find((x) => x.id === Number(req.params.item));
+  const f = filterQuery(readFilter('cases', req.body));
+  const started = c && c.runs !== 'hand' ? `run=${startRun(req.project.id, c.code)}` : '';
+  res.redirect(`/projects/${req.project.id}/cases?${[f, started].filter(Boolean).join('&')}${c ? `#case-${c.id}` : ''}`);
 });
 app.post('/projects/:id/cases/:item/status', (req, res) => {
   const id = Number(req.params.item) || 0;
@@ -365,7 +384,8 @@ app.post('/projects/:id/run', (req, res) => res.redirect(`/runs/${startRun(req.p
 app.get('/runs/:run', (req, res) => res.send(view.runPage(one('SELECT * FROM projects WHERE id=?', req.run.project_id), req.run, all('SELECT * FROM results WHERE run_id=? ORDER BY id', req.run.id))));
 // A run's report, as a PDF or a Markdown file.
 const reportParts = (r) => [one('SELECT * FROM projects WHERE id=?', r.project_id), r,
-  all('SELECT * FROM results WHERE run_id=? ORDER BY id', r.id), all('SELECT * FROM cases WHERE project_id=? ORDER BY code', r.project_id)];
+  all('SELECT * FROM results WHERE run_id=? ORDER BY id', r.id),
+  all('SELECT * FROM cases WHERE project_id=? ORDER BY code', r.project_id).filter((c) => !r.case_code || codesOf(r).includes(c.code))];
 const reportName = (p, r, ext) => `${p.slug}-run-${r.id}-report.${ext}`;
 app.get('/runs/:run/report.pdf', async (req, res, next) => {
   try {
@@ -388,7 +408,7 @@ app.get('/screenshots/:file', (req, res) => {
 app.get('/projects/:id/report.md', (req, res) => {
   const p = req.project;
   const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
-  const last = one(`SELECT * FROM runs WHERE project_id=? AND status IN ('passed','failed') ORDER BY id DESC LIMIT 1`, p.id);
+  const last = one(`SELECT * FROM runs WHERE project_id=? AND case_code='' AND status IN ('passed','failed') ORDER BY id DESC LIMIT 1`, p.id);
   const out = [`# QA report: ${p.name}`, '', `Address: ${p.base_url}`, `Created: ${now().slice(0, 10)}`, ''];
   out.push('## Latest run', '');
   if (last) {

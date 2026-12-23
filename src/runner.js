@@ -48,10 +48,18 @@ export function parsePrivate(text) {
   });
 }
 
-export function startRun(projectId) {
-  const busy = one(`SELECT id FROM runs WHERE project_id=? AND status IN ('queued','running')`, projectId);
+/** The IDs a run is limited to. Empty means the whole project. */
+export const codesOf = (r) => (r.case_code ? r.case_code.split(',') : []);
+
+/** The waiting or running run of the whole project, or of exactly these test cases (IDs separated by commas). */
+export const activeRun = (projectId, code = '') =>
+  one(`SELECT id FROM runs WHERE project_id=? AND case_code=? AND status IN ('queued','running')`, projectId, code);
+
+/** Starts a run of the whole project, or of only the test cases whose IDs are given, separated by commas. It waits its turn if another run is going. */
+export function startRun(projectId, code = '') {
+  const busy = activeRun(projectId, code);
   if (busy) return busy.id;
-  const id = Number(run('INSERT INTO runs (project_id, created_at) VALUES (?,?)', projectId, now()).lastInsertRowid);
+  const id = Number(run('INSERT INTO runs (project_id, case_code, created_at) VALUES (?,?,?)', projectId, code, now()).lastInsertRowid);
   next();
   return id;
 }
@@ -87,10 +95,20 @@ function next() {
     return next();
   }
 
+  // A chosen test case runs from your own test file when that has it, otherwise from its steps.
+  const only = codesOf(job);
+  const own = only.length ? idsInTestFiles(p.slug) : null;
+  const inFile = only.filter((code) => own.has(code));
+  const runnable = runnableCases(p).filter((c) => !only.length || only.includes(c.code));
+  if (only.length && !inFile.length && !runnable.length) {
+    finish('error', `${only.join(', ')} cannot run by itself. It was changed or deleted, or it is checked by hand.`);
+    return next();
+  }
+
   const outputDir = path.join(TMP, `run-${job.id}`);
   const reportFile = path.join(TMP, `run-${job.id}.json`);
   const casesFile = path.join(TMP, `run-${job.id}-cases.json`);
-  fs.writeFileSync(casesFile, JSON.stringify(runnableCases(p)), { mode: 0o600 });
+  fs.writeFileSync(casesFile, JSON.stringify(runnable), { mode: 0o600 });
   const child = spawn(process.execPath, [cli, 'test'], {
     cwd: ROOT,
     env: {
@@ -100,6 +118,8 @@ function next() {
       QA_OUTPUT_DIR: outputDir,
       QA_REPORT_FILE: reportFile,
       QA_CASES_FILE: casesFile,
+      QA_ONLY_CASES: only.length ? [...inFile, ...runnable.map((c) => c.code)].join(',') : '',
+      QA_ONLY_FROM: [runnable.length && 'steps', inFile.length && 'file'].filter(Boolean).join(','),
       QA_PROJECT: JSON.stringify({
         loginPath: p.login_path, publicPages: lines(p.public_pages), privatePages: parsePrivate(p.private_pages), logins,
       }),

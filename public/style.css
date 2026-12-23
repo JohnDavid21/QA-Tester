@@ -42,5 +42,23 @@ input[type=file] { padding: 6px; }
 .edit summary, .help summary { cursor: pointer; color: var(--accent); padding: 6px 0; } .help { margin-top: 32px; } .help summary { font-weight: 600; }
 .checked { display: block; margin-top: 6px; } td .stack { min-width: 280px; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 12px; } .filters .field { width: auto; } .filters .grow-f { flex: 1 1 220px; } .filters select { min-width: 120px; }
-.listhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; } .listhead .remove { text-align: right; } .listhead .remove form { text-align: left; }
+.listhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; } .listhead .grow-l { flex: 1; align-self: center; } .listhead .remove { text-align: right; } .listhead .remove form { text-align: left; }
 .downloads { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Folded forms above a list */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; } .panel[open] { flex: 1 1 100%; }
+.panel > summary { list-style: none; } .panel > summary::-webkit-details-marker { display: none; } .panel > summary::before { content: "+ "; } .panel[open] > summary::before { content: "− "; }
+.panel:first-child:not([open]) > summary { border-color: var(--accent); color: var(--accent); }
+.panel-body { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 20px 20px; margin-top: 10px; }
+/* Counts by status */
+.tally { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; } .tally > * { flex: 1 1 110px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; }
+.tally b { display: block; font-size: 1.4rem; line-height: 1.2; } .tally .passed b { color: var(--pass); } .tally .failed b { color: var(--fail); } .tally a:hover, .tally [aria-current] { border-color: var(--accent); } .tally [aria-current] { box-shadow: inset 0 0 0 1px var(--accent); }
+/* Test case rows */
+.cases li { align-items: flex-start; } .cases li:target { box-shadow: inset 4px 0 0 var(--accent); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; color: var(--quiet); font-size: .9rem; } .meta .mono { white-space: nowrap; }
+.state { width: 200px; } .act { width: 76px; text-align: right; } .run { border-color: var(--accent); color: var(--accent); }
+.status { font-weight: 600; } .status.passed { color: var(--pass); border-color: var(--pass); } .status.failed { color: var(--fail); border-color: var(--fail); } .status option { color: var(--ink); }
+.more { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 0 20px; } .more > details[open] { flex: 1 1 100%; } .more summary { cursor: pointer; color: var(--accent); padding: 6px 0; } .more .remove summary { color: var(--quiet); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; padding: 12px; background: var(--bg); border-radius: 6px; } .two p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.reason { font-family: inherit; font-size: 1rem; border-left: 3px solid var(--fail); } .tech summary { cursor: pointer; color: var(--quiet); padding: 4px 0; }
+@media (max-width: 600px) { .state { width: auto; flex: 1; } .tally > * { flex-basis: 64px; padding: 8px 10px; } .filters .field { flex: 1 1 120px; } }
